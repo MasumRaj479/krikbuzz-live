@@ -1,39 +1,38 @@
-
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import helmet from "helmet";
-
+import connectDB from "./config/db.js";
+import authRoutes from "./routes/authRoutes.js";
 dotenv.config();
 
 const app = express();
 
-// Security middleware
 app.use(helmet());
 
-// Frontend-backend communication
 app.use(cors({
     origin: "http://localhost:5173"
 }));
 
-// Parse JSON requests
-app.use(express.json());
+app.use(express.json({ limit: "10kb" }));
+app.use("/api/auth", authRoutes);
 
-// Health check API
 app.get("/api/health", (req, res) => {
-    res.status(200).json({
-        status: "ok"
-    });
+    res.status(200).json({ status: "ok" });
 });
 
-// Welcome route
 app.get("/", (req, res) => {
     res.send("Welcome to Krikbuzz Live API!");
 });
 
-// Start server
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-    console.log(`Krikbuzz API running on port ${PORT}`);
-});
+const startServer = async () => {
+    await connectDB();
+
+    app.listen(PORT, () => {
+        console.log(`Krikbuzz API running on port ${PORT}`);
+    });
+};
+
+startServer();
