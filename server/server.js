@@ -1,38 +1,65 @@
+
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import helmet from "helmet";
+import { createServer } from "http";
+
 import connectDB from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
+import matchRoutes from "./routes/matchRoutes.js";
+import { startSimulator } from "./services/simulator.js";
+import { initializeWebSocket } from "./services/websocket.js";
+
 dotenv.config();
 
 const app = express();
 
+// Security middleware
 app.use(helmet());
 
-app.use(cors({
-    origin: "http://localhost:5173"
-}));
+// CORS configuration
+app.use(
+    cors({
+        origin: "http://localhost:5173"
+    })
+);
 
+// Body parser
 app.use(express.json({ limit: "10kb" }));
-app.use("/api/auth", authRoutes);
 
+// Authentication routes
+app.use("/api/auth", authRoutes);
+app.use("/api/matches", matchRoutes);
+// Health check API
 app.get("/api/health", (req, res) => {
     res.status(200).json({ status: "ok" });
 });
 
+// Home route
 app.get("/", (req, res) => {
     res.send("Welcome to Krikbuzz Live API!");
 });
 
 const PORT = process.env.PORT || 5000;
 
+// Create HTTP server
+const httpServer = createServer(app);
+
+// Start server after MongoDB connects
 const startServer = async () => {
     await connectDB();
 
-    app.listen(PORT, () => {
+    // Initialize WebSocket
+    initializeWebSocket(httpServer);
+
+    httpServer.listen(PORT, () => {
         console.log(`Krikbuzz API running on port ${PORT}`);
+        startSimulator();
     });
 };
 
-startServer();
+startServer().catch((error) => {
+    console.error("Server startup failed:", error.message);
+    process.exit(1);
+});
