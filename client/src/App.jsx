@@ -1,122 +1,199 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+
+import { useEffect, useState } from "react";
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [match, setMatch] = useState(null);
+  const [recentBalls, setRecentBalls] = useState([]);
+  const [connection, setConnection] = useState("Connecting...");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let socket;
+    let reconnectTimer;
+    let stopped = false;
+    let lastSeq = 0;
+
+    const connectWebSocket = () => {
+      if (stopped) return;
+
+      setConnection("Connecting...");
+
+      socket = new WebSocket(
+        `ws://localhost:5000/ws?matchId=demo&since=${lastSeq}`
+      );
+
+      socket.onopen = () => {
+        setConnection("Live");
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          const message = JSON.parse(event.data);
+
+          if (message.type !== "ball") return;
+
+          const ball = message.data;
+
+          if (ball.seq <= lastSeq) return;
+
+          lastSeq = ball.seq;
+
+          setMatch((previous) => {
+            if (!previous) return previous;
+
+            return {
+              ...previous,
+              runs: previous.runs + ball.runs + ball.extras,
+              wickets: previous.wickets + (ball.wicket ? 1 : 0),
+              legalBalls: previous.legalBalls + 1,
+              lastSeq: ball.seq
+            };
+          });
+
+          setRecentBalls((previous) =>
+            [ball, ...previous].slice(0, 10)
+          );
+        } catch (err) {
+          console.error("Invalid WebSocket message:", err);
+        }
+      };
+
+      socket.onclose = () => {
+        if (!stopped) {
+          setConnection("Reconnecting...");
+          reconnectTimer = setTimeout(connectWebSocket, 2000);
+        }
+      };
+
+      socket.onerror = () => {
+        setConnection("Connection error");
+      };
+    };
+
+    const start = async () => {
+      try {
+        const response = await fetch(
+          "http://localhost:5000/api/matches"
+        );
+
+        if (!response.ok) {
+          throw new Error("Unable to fetch match");
+        }
+
+        const data = await response.json();
+
+        const demoMatch = data.matches.find(
+          (item) => item.matchId === "demo"
+        );
+
+        if (!demoMatch) {
+          throw new Error("Demo match not found");
+        }
+
+        lastSeq = demoMatch.lastSeq;
+        setMatch(demoMatch);
+        setError("");
+
+        connectWebSocket();
+      } catch (err) {
+        setError(err.message);
+      }
+    };
+
+    start();
+
+    return () => {
+      stopped = true;
+      clearTimeout(reconnectTimer);
+
+      if (socket) {
+        socket.close();
+      }
+    };
+  }, []);
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div style={{
+      minHeight: "100vh",
+      background: "#101820",
+      color: "white",
+      padding: "30px",
+      fontFamily: "Arial"
+    }}>
+      <h1>Krikbuzz Live</h1>
+      <p>Live Cricket Match Centre</p>
 
-      <div className="ticks"></div>
+      <p>
+        Connection:{" "}
+        <strong style={{
+          color: connection === "Live" ? "#22c55e" : "#facc15"
+        }}>
+          {connection}
+        </strong>
+      </p>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      {error && <p>{error}</p>}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      {!match && !error && <p>Loading match...</p>}
+
+      {match && (
+        <>
+          <div style={{
+            background: "#1e293b",
+            padding: "25px",
+            borderRadius: "12px",
+            maxWidth: "500px"
+          }}>
+            <p>LIVE MATCH</p>
+            <h2>{match.teamA} vs {match.teamB}</h2>
+
+            <h1>{match.runs}/{match.wickets}</h1>
+
+            <h3>
+              Overs: {Math.floor(match.legalBalls / 6)}.
+              {match.legalBalls % 6}
+            </h3>
+
+            <p>Latest sequence: {match.lastSeq}</p>
+          </div>
+
+          <div style={{
+            marginTop: "25px",
+            maxWidth: "500px"
+          }}>
+            <h2>Live Ball-by-Ball</h2>
+
+            {recentBalls.length === 0 && (
+              <p>Waiting for the next delivery...</p>
+            )}
+
+            {recentBalls.map((ball) => (
+              <div
+                key={ball.seq}
+                style={{
+                  background: "#1e293b",
+                  padding: "12px",
+                  marginBottom: "8px",
+                  borderRadius: "8px"
+                }}
+              >
+                <strong>
+                  Over {ball.over}.{ball.ball}
+                </strong>
+                {" — "}
+                {ball.wicket
+                  ? "WICKET!"
+                  : `${ball.runs + ball.extras} run(s)`}
+                <small style={{ display: "block", color: "#94a3b8" }}>
+                  {ball.commentary} | Seq: {ball.seq}
+                </small>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
-export default App
+export default App;
