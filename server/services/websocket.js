@@ -125,3 +125,21 @@ export const broadcastBall = (ball) => {
     }
   });
 };
+
+export const broadcastChat = (matchId, chatMessage) => {
+  if (!wss) return;
+
+  clients.forEach((clientState, ws) => {
+    if (
+      clientState.matchId === matchId &&
+      ws.readyState === WebSocket.OPEN
+    ) {
+      ws.send(
+        JSON.stringify({
+          type: "chat",
+          data: chatMessage
+        })
+      );
+    }
+  });
+};

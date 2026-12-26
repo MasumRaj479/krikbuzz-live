@@ -3,6 +3,10 @@ import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
+import crypto from "node:crypto";
+import PasswordReset from "../models/PasswordReset.js";
+import { sendPasswordResetEmail } from "../services/emailService.js";
+
 // Generate JWT token
 const generateToken = (user) => {
     return jwt.sign(
@@ -137,4 +141,120 @@ export const login = async (req, res) => {
             message: "Server error during login"
         });
     }
+};
+
+export const forgotPassword = async (req, res) => {
+  try {
+    const email = req.body.email?.trim().toLowerCase();
+
+    if (!email) {
+      return res.status(400).json({
+        message: "Please provide your email address."
+      });
+    }
+
+    const user = await User.findOne({ email });
+
+    // Always return the same response to avoid revealing
+    // whether an email address has an account.
+    const successResponse = {
+      message: "If an account exists, a password reset email will be sent."
+    };
+
+    if (!user) {
+      return res.status(200).json(successResponse);
+    }
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(rawToken)
+      .digest("hex");
+
+    await PasswordReset.deleteMany({ userId: user._id });
+
+    await PasswordReset.create({
+      userId: user._id,
+      tokenHash,
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000)
+    });
+
+    const resetLink =
+      `${process.env.CLIENT_URL}/reset-password/${rawToken}`;
+
+    const emailSent = await sendPasswordResetEmail(
+      user.email,
+      resetLink
+    );
+
+    if (!emailSent) {
+      await PasswordReset.deleteOne({ tokenHash });
+      return res.status(503).json({
+        message: "Unable to send reset email. Please try again later."
+      });
+    }
+
+    return res.status(200).json(successResponse);
+  } catch (error) {
+    console.error("Forgot password error:", error.message);
+
+    return res.status(500).json({
+      message: "Something went wrong. Please try again."
+    });
+  }
+};
+
+
+export const resetPassword = async (req, res) => {
+  try {
+    const { token, newPassword } = req.body;
+
+    if (!token || !newPassword || newPassword.length < 8) {
+      return res.status(400).json({
+        message: "Provide a valid token and a password of at least 8 characters."
+      });
+    }
+
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(token)
+      .digest("hex");
+
+    const resetRequest = await PasswordReset.findOne({
+      tokenHash,
+      used: false,
+      expiresAt: { $gt: new Date() }
+    });
+
+    if (!resetRequest) {
+      return res.status(400).json({
+        message: "This password reset link is invalid or expired."
+      });
+    }
+
+    const user = await User.findById(resetRequest.userId);
+
+    if (!user) {
+      return res.status(400).json({
+        message: "This password reset link is invalid or expired."
+      });
+    }
+
+    // Use the same bcrypt import already used by your signup function.
+    user.password = await bcrypt.hash(newPassword, 12);
+    await user.save();
+
+    await PasswordReset.deleteMany({ userId: user._id });
+
+    return res.status(200).json({
+      message: "Password updated successfully. Please log in again."
+    });
+  } catch (error) {
+    console.error("Reset password error:", error.message);
+
+    return res.status(500).json({
+      message: "Unable to reset password. Please try again."
+    });
+  }
 };

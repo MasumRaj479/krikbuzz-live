@@ -1,13 +1,64 @@
 
 import Match from "../models/Match.js";
 import Ball from "../models/Ball.js";
+import Prediction from "../models/Prediction.js";
 import { broadcastBall } from "./websocket.js";
+import { generateCommentary } from "./aiCommentary.js";
 
 const MATCH_ID = "demo";
-const BALL_INTERVAL = 3000;
+
+// Restore to 3000 ms for the required one delivery every 3 seconds
+const BALL_INTERVAL = 40000;
 
 let simulatorTimer = null;
 let isGenerating = false;
+
+// Score predictions after an over is completed
+const scoreCompletedOver = async (matchId, innings, over) => {
+  const balls = await Ball.find({
+    matchId,
+    innings,
+    over
+  }).lean();
+
+  const totalRuns = balls.reduce(
+    (total, ball) => total + ball.runs + ball.extras,
+    0
+  );
+
+  const actualBucket =
+    totalRuns <= 5 ? "0-5" :
+    totalRuns <= 10 ? "6-10" :
+    "11+";
+
+  const bucketOrder = ["0-5", "6-10", "11+"];
+
+  const predictions = await Prediction.find({
+    matchId,
+    innings,
+    over,
+    status: "pending"
+  });
+
+  for (const prediction of predictions) {
+    const difference = Math.abs(
+      bucketOrder.indexOf(prediction.bucket) -
+      bucketOrder.indexOf(actualBucket)
+    );
+
+    prediction.points =
+      difference === 0 ? 10 :
+      difference === 1 ? 3 : 0;
+
+    prediction.status = "scored";
+
+    await prediction.save();
+  }
+
+  console.log(
+    `Over ${over} completed: ${totalRuns} runs. Actual bucket: ${actualBucket}`
+  );
+};
 
 // Generate a random delivery
 const generateDelivery = () => {
@@ -69,10 +120,45 @@ export const generateBall = async () => {
       : `${outcome.runs} run(s) scored.`
   };
 
+  // Save delivery to MongoDB
   const savedBall = await Ball.create(ballData);
 
-  // Send the saved delivery to connected fans
+  // Broadcast immediately without waiting for Gemini
   broadcastBall(savedBall);
+
+  // Generate AI commentary independently in the background
+  generateCommentary(ballData)
+    .then(async (commentary) => {
+      if (!commentary) return;
+
+      await Ball.updateOne(
+        { matchId: MATCH_ID, seq },
+        { $set: { commentary } }
+      );
+
+      console.log(
+        `AI Commentary for ball ${seq}: ${commentary}`
+      );
+    })
+    .catch((error) => {
+      console.error(
+        "Background commentary error:",
+        error.message
+      );
+    });
+
+  // Score predictions after every six legal deliveries
+  if (match.legalBalls % 6 === 0) {
+    const completedOver = Math.floor(
+      (match.legalBalls - 1) / 6
+    );
+
+    await scoreCompletedOver(
+      MATCH_ID,
+      match.currentInnings,
+      completedOver
+    );
+  }
 
   console.log(
     `Ball ${seq}: ${outcome.runs} run(s), Wicket: ${outcome.wicket}`

@@ -2,10 +2,11 @@
 import express from "express";
 
 import {
-    signup,
-    login
+  signup,
+  login,
+  forgotPassword,
+  resetPassword
 } from "../controllers/authController.js";
-
 import {
     protect,
     authorize
@@ -35,5 +36,8 @@ router.get("/admin-test", protect, authorize("admin"), (req, res) => {
         message: "Welcome Admin! Access granted."
     });
 });
+
+router.post("/forgot-password", forgotPassword);
+router.post("/reset-password", resetPassword);
 
 export default router;
