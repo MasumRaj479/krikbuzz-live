@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import {
@@ -9,8 +8,8 @@ import {
 import "./App.css";
 import ResetPassword from "./ResetPassword";
 
-const API = "http://localhost:5000/api";
-const WS = "ws://localhost:5000/ws";
+const API = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+const WS = import.meta.env.VITE_WS_URL || "ws://localhost:5000/ws";
 const MATCH_ID = "demo";
 
 function MainApp() {
@@ -48,10 +47,10 @@ function MainApp() {
     try {
       const response = await axios.get(`${API}/matches`);
       const matches = Array.isArray(response.data)
-  ? response.data
-  : response.data.matches;
+        ? response.data
+        : response.data.matches;
 
-const found = matches?.find((item) => item.matchId === MATCH_ID);
+      const found = matches?.find((item) => item.matchId === MATCH_ID);
 
       if (!found) return;
 
